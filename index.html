@@ -12,6 +12,16 @@
 <link rel="icon" href="assets/app/icon-192.png">
 <link rel="apple-touch-icon" href="assets/app/apple-touch-icon.png">
 <title>ADクエスト 〜目標CPAを達成せよ！〜</title>
+<meta name="description" content="広告運用を“体験”で学ぶRPG。広告代理店の新人運用者として、12週間で目標CPAの達成を目指します。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ADクエスト">
+<meta property="og:title" content="ADクエスト 〜目標CPAを達成せよ！〜">
+<meta property="og:description" content="広告運用を“体験”で学ぶRPG。広告代理店の新人運用者として、12週間で目標CPAの達成を目指します。">
+<meta property="og:url" content="https://uronoro-design.github.io/Ad-quest/">
+<meta property="og:image" content="https://uronoro-design.github.io/Ad-quest/assets/app/ogp.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <!-- フォント（DotGothic16・SIL Open Font License → assets/fonts/OFL.txt）は同梱。アプリ版・オフラインでも表示できる。
      ただし file:// で開いたときは Chrome が同梱フォントを読めないので、そのときだけ Google Fonts から読む（後ろの定義が優先される） -->
 <style>@font-face{font-family:'DotGothic16';src:url(assets/fonts/DotGothic16-Regular.ttf) format('truetype');font-display:swap}</style>
@@ -88,6 +98,7 @@ html,body{margin:0;height:100%;background:#03050b;overflow:hidden;color:var(--te
 #notice .nt-tap{margin-top:26px;font-size:13px;color:#64748b;animation:blink 1.4s ease-in-out infinite}
 @keyframes ntIn{from{opacity:0}to{opacity:1}}
 #loading .msg{color:var(--muted);font-size:16px;letter-spacing:2px}
+#ios-hint{margin-top:14px;font-size:15px;color:#dbe7ff;background:rgba(4,10,30,.8);border:2px solid #7cc4ff;border-radius:10px;padding:6px 14px}#ios-hint.hidden{display:none}
 #load-start{font-size:24px;padding:12px 36px;flex-direction:column;gap:2px;animation:blink 1.4s ease-in-out infinite}#load-start small{font-size:13px;opacity:.8}#load-start.hidden{display:none}
 @keyframes blink{50%{opacity:.55}}
 
@@ -835,6 +846,7 @@ body.mobile #result small,body.mobile #result .l{font-size:17px}
     <div class="gauge bar"><div class="fill blue" id="load-fill" style="width:0%"></div></div>
     <div class="msg" id="load-msg">LOADING...</div>
     <button id="load-start" class="pbtn green hidden">▶ クリックしてスタート<small>（音が鳴ります）</small></button>
+    <div id="ios-hint" class="hidden">📱 画面を広く使うには：Safari の共有ボタン →「ホーム画面に追加」から起動してください</div>
   </div>
 
   <!-- 起動時の注意書き -->
@@ -1072,8 +1084,18 @@ function portraitSrc(cid, mood){
 // 画像ロード
 // =====================================================================
 const IMG = {};
-function loadImg(key, src){
-  return new Promise(res => { const i = new Image(); i.onload = () => { IMG[key] = i; res(); }; i.onerror = () => { console.warn('load fail', src); res(); }; i.src = src; });
+// スマホ回線では大きい画像（背景）の読み込みが途中で失敗することがある → 少し待って読み直す（最大3回）。
+// それでも失敗したものは、描画時に retryImg() で数秒おきに読み直す（背景が黒いままにならないように）
+const IMG_SRC = {}, IMG_RETRY = {};
+function loadImg(key, src, tries = 3){
+  IMG_SRC[key] = src;
+  return new Promise(res => { const i = new Image(); i.onload = () => { IMG[key] = i; res(); };
+    i.onerror = () => { console.warn('load fail', src); if (tries > 1) setTimeout(() => loadImg(key, src + (src.includes('?') ? '&' : '?') + 'r=' + Date.now(), tries - 1).then(res), 800); else res(); };
+    i.src = src; });
+}
+function retryImg(key){
+  if (IMG[key] || !IMG_SRC[key]) return; const now = Date.now(); if (IMG_RETRY[key] && now - IMG_RETRY[key] < 3000) return;
+  IMG_RETRY[key] = now; const base = IMG_SRC[key].replace(/[?&]r=\d+$/, ''); loadImg(key, base + (base.includes('?') ? '&' : '?') + 'r=' + now, 1);
 }
 async function preload(){
   const jobs = [];
@@ -1224,6 +1246,25 @@ setInterval(() => { SND.bgm(desiredBgm()); }, 200);
     history.pushState({ adq: 'guard' }, '');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   });
+})();
+// スマホのブラウザで遊ぶとき：URLバーや下のメニューで画面が小さくならないよう、タップで全画面にする（Android の Chrome など）
+// ・全画面にできるのは「タップした瞬間」だけ（ブラウザの決まり）なので、タップのたびに確認し、全画面でなければ全画面に戻す
+// ・アプリとして起動したとき・パソコンでは何もしない。メニューの「全画面表示」で ON/OFF できる
+// ・iPhone の Safari は全画面にできないため、読み込み画面で「ホーム画面に追加」を案内する
+const FS = (() => {
+  const app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone || document.referrer.startsWith('android-app://');
+  const touch = matchMedia('(pointer:coarse)').matches, el = document.documentElement;
+  const can = !app && touch && !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  const fs = { can, on: can && localStorage.getItem('adq3_fs') !== '0' };
+  fs.enter = () => { if (!fs.can || document.fullscreenElement || document.webkitFullscreenElement) return;
+    const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen();
+    if (p && p.then) p.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (_) {} }).catch(() => {}); };
+  fs.toggle = () => { fs.on = !fs.on; localStorage.setItem('adq3_fs', fs.on ? '1' : '0');
+    if (fs.on) fs.enter(); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    toast(fs.on ? '全画面表示：ON（タップすると全画面に戻ります）' : '全画面表示：OFF'); };
+  if (can) ['click', 'touchend'].forEach(ev => addEventListener(ev, () => { if (fs.on) fs.enter(); }, { capture: true, passive: true }));
+  if (!app && /iPhone|iPod/.test(navigator.userAgent)) document.getElementById('ios-hint').classList.remove('hidden');
+  return fs;
 })();
 document.addEventListener('visibilitychange', () => { if (!SND.ctx) return; document.hidden ? SND.ctx.suspend() : SND.ctx.resume().then(() => SND.sync()); });
 
@@ -2192,7 +2233,8 @@ function render(){
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, STAGE.w, STAGE.h);
   const bg = IMG['bg_' + map.bg];
-  if (bg) ctx.drawImage(bg, -cam.x, -cam.y, map.w * s, map.h * s);
+  if (bg) ctx.drawImage(bg, -cam.x, -cam.y, map.w * s, map.h * s); else retryImg('bg_' + map.bg);
+  if (map.fgImg && !IMG['bg_' + map.fgImg]) retryImg('bg_' + map.fgImg);
   const t = performance.now() / 1000;
 
   // 地面マーカー（出口の矢印）
@@ -3742,6 +3784,7 @@ const GM_ITEMS = [
   { id:'log', ic:'📜', name:'会話ログ', desc:'聞き逃したセリフを読み返す', key:'L', run:() => openTalkLog() },
   { sep:true },
   { id:'save', ic:'💾', name:'セーブ／ロード', desc:'進行状況を保存・読み込み', key:'', run:() => openSaveModal() },
+  { id:'fs', ic:'⛶', name:'全画面表示 ON/OFF', desc:'スマホのブラウザで、URLバーや下のメニューを隠す', key:'', run:() => FS.toggle(), show:() => FS.can },
   { id:'opt', ic:'⚙', name:'設定', desc:'サウンド・画面の色・用語サポート', key:'', run:() => toggleSound() },
   { sep:true },
   { id:'title', ic:'<img src="assets/ui/icon_back.png">', name:'タイトルへ戻る', desc:'オートセーブは毎週の開始時', key:'', run:() => confirmTitle() }
