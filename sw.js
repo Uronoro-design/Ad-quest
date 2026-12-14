@@ -2,7 +2,7 @@
 // ・index.html は「ネット優先」（更新をすぐ反映し、オフラインなら保存済みを使う）
 // ・画像・音・フォントは「保存済み優先」（一度読んだものは次からオフラインでも出る）
 // ・VERSION を変えると古い保存データを消す（build_release.py が配布時に日付へ書き換える）
-const VERSION = '20261215-0229';
+const VERSION = '20261215-0251';
 const CACHE = 'adq3-' + VERSION;
 const CORE = ['./', './index.html', './manifest.webmanifest', './assets/app/icon-192.png', './assets/app/icon-512.png', './assets/fonts/DotGothic16-Regular.ttf'];
 
